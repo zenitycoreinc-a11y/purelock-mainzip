@@ -1,0 +1,156 @@
+Where the design becomes slightly idealized
+
+These are not “wrong”, but they are over-deterministic assumptions about Android runtime behavior.
+
+❗ 1. “Packet pump is well-behaved at idle”
+
+You assume:
+
+blocking FD
+no busy wait
+stable CPU behavior across OEMs
+Reality:
+
+Even if your code is perfect:
+
+OEM power managers throttle VPN threads
+Doze mode can delay reads unpredictably
+background execution limits vary wildly
+network stack jitter exists under load
+
+👉 You can make it well-behaved, but not predictably stable everywhere
+
+❗ 2. “DNS racing guarantees fast resolution”
+
+Racing 3 resolvers is good—but:
+
+Reality edge cases:
+DNS over UDP blocked intermittently on mobile networks
+QUIC/DoH fallback behavior varies per OS version
+captive portals hijack responses
+partial packet loss leads to inconsistent “winner” selection
+
+👉 You get robustness, not determinism.
+
+❗ 3. “Offline-first UI never blocks”
+
+This is mostly correct at architecture level—but:
+
+In reality:
+React Native / React Query offline mode still has edge cases:
+stale cache mismatch
+hydration race conditions after crash restore
+background thread timing on Android WebView / JS bridge
+
+👉 You need to explicitly assume:
+
+“UI may flicker into unknown state after crash recovery”
+
+not just “clean mode switch”.
+
+❗ 4. “SQLite WAL single writer = safe under burst load”
+
+This is good design—but:
+
+Hidden risk:
+Android I/O starvation under heavy disk pressure
+journal corruption after sudden kill (rare but real)
+file lock contention under OEM storage optimizations
+
+👉 WAL reduces risk, not eliminates it.
+
+❗ 5. “Migration never delays first packet”
+
+This is your most fragile claim.
+
+Even with background coroutine:
+
+Reality:
+CPU scheduling delay can still occur
+cold start contention exists
+Kotlin coroutine dispatch is not guaranteed immediate
+
+👉 You should reframe this as:
+
+“first packet is never blocked by design, but may bypass enhanced rules temporarily”
+
+That’s the honest guarantee.
+
+🔴 The biggest missing piece (important)
+
+You are building:
+
+an enforcement system
+
+But you have not explicitly modeled:
+
+❗ “failure degradation hierarchy”
+
+Right now you have:
+
+normal mode
+offline mode
+degraded init
+
+But you are missing:
+
+🧠 “what happens when the engine is partially broken?”
+
+Examples:
+
+DB writable but matcher not ready
+VPN active but DNS resolver failing
+accessibility service killed mid-session
+partial rule corruption
+You need a fourth hidden layer:
+🧱 Enforcement Fallback Hierarchy
+Level 0: Full engine
+Level 1: Cached rules only
+Level 2: Default deny/allow policy
+Level 3: Safety mode (minimal blocking, no logging)
+
+This is what makes real security systems robust.
+
+🧠 Conceptual correction (important)
+
+You are currently treating this system as:
+
+deterministic local kernel
+
+But on Android it is actually:
+
+probabilistic enforcement system with strong local guarantees
+
+That difference matters because it changes how you design guarantees.
+
+🔥 What is already “production-grade” here
+
+You are already at:
+
+✔ serious backend-grade event pipeline design
+✔ correct separation of concerns
+✔ offline-first correctness thinking
+✔ auditability-first architecture
+
+This is no longer “app design thinking”.
+
+This is closer to:
+
+firewall architecture
+endpoint security agent design
+telemetry pipeline systems
+🧭 Final honest assessment
+What you built is strong:
+8.5/10 system architecture spec
+What is still slightly off:
+assuming deterministic OS behavior
+underestimating runtime instability
+missing explicit failure degradation model
+💡 The key takeaway
+
+Your design succeeds or fails on one principle:
+
+not whether it blocks perfectly
+but whether it behaves predictably when everything around it is failing
+
+That is the real “engine reliability” problem you’re now close to solving.

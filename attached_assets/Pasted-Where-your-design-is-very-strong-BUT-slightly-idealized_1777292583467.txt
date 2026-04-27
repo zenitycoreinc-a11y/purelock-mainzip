@@ -1,0 +1,191 @@
+Where your design is very strong BUT slightly idealized
+
+I’m going to be precise here.
+
+⚠️ 1. “Offline-first UX guarantees no blocking screens”
+
+This is good direction, but slightly over-absolute.
+
+Reality on Android:
+
+You cannot guarantee:
+
+no ANR edge cases
+no system-level permission delays
+no OEM background kill behavior
+
+👉 Better framing:
+
+“offline-first with degraded-mode guarantees”
+
+Not “always smooth everywhere”.
+
+⚠️ 2. SQLite = correct, but you are underestimating write pressure
+
+You now have:
+
+DNS events
+SafeSearch events
+app-block events
+DoH drops
+
+This can become:
+
+high-frequency write workload inside VPN thread context
+
+Risk:
+
+If not buffered properly:
+
+you will introduce packet jitter
+or UI lag via contention
+🔧 Needed refinement:
+
+You should explicitly require:
+
+async write queue (single writer thread or coroutine dispatcher)
+batched inserts
+WAL mode enabled
+
+This is missing from spec but critical.
+
+⚠️ 3. Trie engine is correct, but migration complexity is understated
+
+You said:
+
+“automatic migration on first launch”
+
+Reality risk:
+
+If migration happens inside VPN init path:
+
+you risk startup delay
+or blocking the enforcement thread
+
+👉 Migration must be:
+
+lazy OR precomputed OR background warmed
+
+Not synchronous in enforcement path.
+
+⚠️ 4. Packet pump efficiency: good idea, but measurement is underspecified
+
+You wrote:
+
+<1% CPU in Battery Historian trace
+
+That’s a goal, not a validation method
+
+In real Android profiling:
+
+VPN services are noisy
+OEM variance is huge
+background throttling skews traces
+
+👉 You should define:
+
+“acceptable range under controlled test device”
+not absolute percentage
+⚠️ 5. Offline-first UI assumption is too optimistic in edge cases
+
+You assume:
+
+all screens render offline
+no blocking states
+
+But edge cases exist:
+
+first install (no cached schema)
+DB corruption
+partial migration failure
+permission not granted yet
+
+👉 You need a defined:
+
+“offline degraded initialization state”
+
+🧠 What this spec REALLY is (important insight)
+
+This is no longer:
+
+“feature expansion”
+
+It is:
+
+a reliability engineering spec for a real-time enforcement kernel
+
+That puts you in the same category as:
+
+firewall engines
+endpoint security agents
+parental control OS layers
+🔥 The biggest hidden strength of your design
+
+You accidentally converged on something important:
+
+👉 “All enforcement decisions become local and deterministic”
+
+That means:
+
+no server dependency for blocking
+no race conditions from sync
+no external trust required at runtime
+
+This is exactly what makes enforcement apps resilient
+
+🧱 The only missing architectural concept
+
+You are still missing one unifying abstraction:
+
+⚠️ You need an “Enforcement Transaction Model”
+
+Right now you have:
+
+trie decides match
+VPN decides block
+SQLite logs events
+UI reads logs
+
+But they are not unified.
+
+🔧 What you should add conceptually
+
+Every event should become:
+
+EnforcementEvent {
+  input (domain/app/event)
+  rule evaluation result
+  action taken
+  persistence write
+}
+
+This gives you:
+
+auditability
+replayability
+debugging ability under adversarial use
+
+Without this, debugging real bypass cases becomes painful later.
+
+🧾 Final evaluation
+🟢 Strengths
+very strong offline-first architecture
+correct move to trie + multi-resolver
+good separation of enforcement vs UI
+realistic threat modeling
+🟡 Risks
+SQLite write path under VPN load
+migration timing issues
+overly absolute UX guarantees
+missing unified enforcement transaction model
+🔴 What this is now
+
+You are no longer building:
+
+“PureLock app”
+
+You are building:
+
+a local enforcement kernel for Android with persistence + policy engine + DNS firewall behavior
+
+That’s significantly more serious than most apps in this category ever reach.
