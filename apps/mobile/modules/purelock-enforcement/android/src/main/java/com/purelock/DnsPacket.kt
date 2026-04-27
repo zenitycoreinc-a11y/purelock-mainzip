@@ -50,6 +50,22 @@ internal object DnsPacket {
     )
 
     /**
+     * Quickly extracts the IPv4 destination address (4 bytes, network order)
+     * of an IPv4 packet without parsing the upper layers. Returns `null` when
+     * the buffer is not a valid IPv4 packet.
+     *
+     * Used by the VPN service to decide whether a non-DNS packet that landed
+     * on the TUN is actually heading to a known DoH endpoint and should be
+     * silently dropped.
+     */
+    fun extractIpv4Destination(packet: ByteArray, length: Int): ByteArray? {
+        if (length < 20) return null
+        val versionAndIhl = packet[0].toInt() and 0xFF
+        if ((versionAndIhl ushr IPV4_VERSION_SHIFT) != IPV4_VERSION_VALUE) return null
+        return packet.copyOfRange(16, 20)
+    }
+
+    /**
      * Attempts to parse [packet] (length [length]) as an outbound DNS query.
      * Returns `null` if the packet is not IPv4/UDP/53 or is otherwise malformed.
      */

@@ -144,6 +144,26 @@ class PureLockEnforcementModule : Module() {
       BlocklistRegistry.clearLog()
       true
     }
+
+    // ----------------------------------------------------- DoH IP management
+
+    AsyncFunction("addBlockedDohIp") { ip: String ->
+      val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
+      BlocklistRegistry.addDohIp(context, ip)
+    }
+
+    AsyncFunction("removeBlockedDohIp") { ip: String ->
+      val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
+      BlocklistRegistry.removeDohIp(context, ip)
+    }
+
+    AsyncFunction("listBlockedDohIps") {
+      BlocklistRegistry.listDohIps()
+    }
+
+    AsyncFunction("getDohIpDropCount") {
+      BlocklistRegistry.totalDohIpDroppedCount()
+    }
   }
 
   private fun createStatusSnapshot(): Map<String, Any> {

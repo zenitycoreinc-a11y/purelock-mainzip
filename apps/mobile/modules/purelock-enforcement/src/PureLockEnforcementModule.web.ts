@@ -77,6 +77,22 @@ class PureLockEnforcementModule extends NativeModule<PureLockEnforcementModuleEv
   async clearBlockedAttempts(): Promise<boolean> {
     return false;
   }
+
+  async addBlockedDohIp(_ip: string): Promise<boolean> {
+    return false;
+  }
+
+  async removeBlockedDohIp(_ip: string): Promise<boolean> {
+    return false;
+  }
+
+  async listBlockedDohIps(): Promise<string[]> {
+    return [];
+  }
+
+  async getDohIpDropCount(): Promise<number> {
+    return 0;
+  }
 }
 
 export default registerWebModule(

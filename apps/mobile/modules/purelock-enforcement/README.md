@@ -157,14 +157,63 @@ the dev client APK and installs it on the connected device or emulator.
 8. **Inspect the in-memory log** via `getBlockedAttempts()` from JS to
    confirm the same events are surfaced to the React Native side.
 
+## DNS-over-HTTPS (DoH) bypass mitigation
+
+A dedicated layer inside `BlocklistRegistry` and `PureLockVpnService` makes it
+much harder for an app to bypass the filter by talking encrypted DNS directly to
+a public resolver:
+
+1. **Domain layer.** Every DNS query whose name is (or ends with) one of the
+   well-known DoH hostnames — `cloudflare-dns.com`, `dns.google`,
+   `dns.quad9.net`, `doh.opendns.com`, plus AdGuard, NextDNS, Mullvad and
+   CleanBrowsing endpoints — is answered with NXDOMAIN.  The match is recorded
+   under the rule prefix `doh:<provider>` so it stands out in the UI.
+
+2. **IP layer.** The TUN is configured with explicit `/32` and `/24` routes for
+   the public IPs of those same providers (1.1.1.1, 8.8.8.8, 9.9.9.9,
+   208.67.222.0/24, 94.140.14.0/24, 45.90.28.0/24, …).  Any non-DNS packet
+   that lands on the TUN must therefore be heading to a known DoH endpoint;
+   the packet pump silently drops it and records a `doh-ip:<cidr>` event.
+   This catches apps that hardcode an IP and bypass the system resolver
+   entirely (e.g. a browser that ships its own DoH stub).
+
+3. **Dynamic IPs.** Three new JS APIs let the host app extend the IP layer at
+   runtime — handy if a new provider appears or telemetry suggests an
+   additional address is being abused:
+
+   ```ts
+   await PureLockEnforcement.addBlockedDohIp("203.0.113.42");
+   await PureLockEnforcement.removeBlockedDohIp("203.0.113.42");
+   const blocked = await PureLockEnforcement.listBlockedDohIps();
+   const dropped = await PureLockEnforcement.getDohIpDropCount();
+   ```
+
+   Dynamically-added IPs are matched only inside the packet pump (no new
+   route is installed on the live tunnel because Android does not let us
+   mutate the route set without restarting the VPN).  After adding a batch
+   of new IPs, call `stopVpnService()` then `startVpnService()` so the
+   updated route table takes effect — the static CIDR list above is enough
+   for the common providers.
+
+The upstream resolver we use to forward *allowed* queries is also `1.1.1.1`,
+which appears on the DoH-blocked list — that is fine because the forwarding
+socket is wrapped in `VpnService.protect()` and therefore bypasses the VPN's
+routing table entirely.  In other words: regular UDP/53 from inside the
+service still reaches Cloudflare, while TCP/443 (DoH) attempts from any other
+app to the same address end up at our TUN where they are dropped.
+
 ## Known limitations
 
 | # | Limitation                                                                                                                                  |
 | - | --------------------------------------------------------------------------------------------------------------------------------------------|
-| 1 | **DoH / DoT bypass** — apps that ship their own DNS-over-HTTPS resolver (Chrome with private DNS, some browsers) will not be intercepted. Pair this engine with the accessibility-service filter to catch domains in the URL bar regardless. |
-| 2 | **Hardcoded resolvers** — Apps that send UDP/53 to a hardcoded IP that *is not* `10.215.34.1` will skip our TUN, since we deliberately do not route `0.0.0.0/0`.  Forcing all of `0.0.0.0/0` through the TUN would require a full userspace TCP/IP stack to forward HTTP/HTTPS traffic. |
-| 3 | **VPN slot conflict** — Android allows only one app-VPN at a time.  If the user has Cloudflare WARP or NetGuard active, our `Builder.establish()` will return `null`.  The module surfaces this through `vpnServiceRunning=false` after a `startVpnService` attempt. |
-| 4 | **DNSSEC** — The synthesised NXDOMAIN packet is not signed.  Validating resolvers that demand DNSSEC will treat blocked names as bogus rather than non-existent (which is fine for blocking but may surface a different error to the calling app). |
-| 5 | **IPv6** — Only IPv4 packets are parsed.  Devices on IPv6-only networks would need an `addAddress` for an IPv6 prefix and an IPv6 path through `DnsPacket`.  Adding this is a localised change in `DnsPacket.tryParse`. |
-| 6 | **Throughput** — Because we proxy every DNS query, latency on uncached lookups gains the round-trip to `1.1.1.1`.  In practice this is &lt;30 ms on cellular and unmeasurable on Wi-Fi. |
-| 7 | **iOS** — Not implemented in this engine.  iOS requires a NetworkExtension content filter target (separate Apple-developer entitlement). |
+| 1 | **DoH list goes stale.** The hardcoded provider domain & IP list ships with the binary.  When a new public DoH service launches (or an existing one rotates IPs) the engine will not notice until the list is updated.  Mitigate by shipping list updates with each app release and/or feeding the dynamic-IP API from a remote source. |
+| 2 | **Cloud-fronted DoH.** Some operators host DoH on shared cloud infrastructure (e.g. behind a generic Cloudflare or AWS edge IP).  Blocking the address would also break unrelated services on the same IP, so we deliberately exclude shared-tenancy ranges.  An attacker who deploys their own DoH endpoint on a shared CDN cannot be blocked at the IP layer without collateral damage. |
+| 3 | **Encrypted Client Hello / ECH.** Once the destination IP is unknown to us (e.g. a freshly-provisioned VM running DoH) we have no signal to drop the connection without inspecting TLS, which is out of scope. |
+| 4 | **Domain fronting.** An app could route DoH inside a CDN that fronts another popular domain, making the connection indistinguishable from legitimate traffic.  This requires TLS interception (i.e. a root-CA install) to defeat — a much heavier engineering and trust commitment than this engine takes on. |
+| 5 | **Silent drop, not RST.** We do not synthesise a TCP RST.  TLS handshakes therefore retry and time out (typically 5–15 s) before the app falls back to the system resolver.  This is acceptable, but the user may briefly see a spinner. |
+| 6 | **Hardcoded UDP/53 to non-Cloudflare.** Apps that send plain UDP/53 to a hardcoded IP that *is not* in our DoH route list still skip our TUN.  We could tighten this by routing `0.0.0.0/0` UDP/53 through the TUN, at the cost of higher latency for every DNS query on the device. |
+| 7 | **VPN slot conflict.** Android allows only one app-VPN at a time.  If the user has Cloudflare WARP or NetGuard active, our `Builder.establish()` returns `null`.  The module surfaces this through `vpnServiceRunning=false` after `startVpnService`. |
+| 8 | **DNSSEC.** The synthesised NXDOMAIN packet is not signed.  Validating resolvers that demand DNSSEC treat blocked names as bogus rather than non-existent (still effectively blocked, but the calling app sees a different error). |
+| 9 | **IPv6.** Only IPv4 packets are parsed.  Devices on IPv6-only networks need an `addAddress` for an IPv6 prefix and an IPv6 path through `DnsPacket`. |
+| 10 | **Throughput.** Because we proxy every DNS query, uncached lookups add the round-trip to 1.1.1.1.  In practice this is &lt;30 ms on cellular and unmeasurable on Wi-Fi. |
+| 11 | **iOS.** Not implemented.  iOS requires a NetworkExtension content-filter target (separate Apple-developer entitlement). |

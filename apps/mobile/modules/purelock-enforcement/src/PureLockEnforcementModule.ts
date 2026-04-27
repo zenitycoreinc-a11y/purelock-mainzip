@@ -27,6 +27,12 @@ declare class PureLockEnforcementModule extends NativeModule<PureLockEnforcement
   getBlockedAttempts(limit?: number): Promise<BlockedAttempt[]>;
   getTotalBlockedCount(): Promise<number>;
   clearBlockedAttempts(): Promise<boolean>;
+
+  // DoH (DNS-over-HTTPS) IP-level mitigations.
+  addBlockedDohIp(ip: string): Promise<boolean>;
+  removeBlockedDohIp(ip: string): Promise<boolean>;
+  listBlockedDohIps(): Promise<string[]>;
+  getDohIpDropCount(): Promise<number>;
 }
 
 export default requireNativeModule<PureLockEnforcementModule>(

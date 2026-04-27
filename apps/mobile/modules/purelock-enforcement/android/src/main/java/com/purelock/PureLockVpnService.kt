@@ -29,20 +29,29 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    DNS server inside the same private subnet (10.215.34.1).  Because the DNS
  *    server is reachable only via the TUN, **every** DNS query the OS makes
  *    is delivered to us — for every app, including system services.
- * 3. We do **not** hijack non-DNS traffic; instead we add a /32 host route to
- *    our virtual DNS IP.  This means web browsing, video streaming, etc. keep
- *    using the regular network and are not bottlenecked by us.
- * 4. The packet loop reads each datagram from the TUN, parses the IPv4/UDP/DNS
+ * 3. We add /32 (or /24) host routes for our virtual DNS server **and** for
+ *    every IP range published by well-known DNS-over-HTTPS resolvers
+ *    (Cloudflare 1.1.1.1, Google 8.8.8.8, Quad9 9.9.9.9, OpenDNS, AdGuard,
+ *    NextDNS, …).  This means apps that try to bypass our DNS layer by
+ *    talking DoH (or even plain DoT/53-over-TCP) directly to a public
+ *    resolver still have their packets delivered to our TUN — where we drop
+ *    them silently.
+ * 4. Crucially, we do **not** add a default route (`0.0.0.0/0`).  All
+ *    non-DNS, non-DoH traffic continues to flow on the regular network with
+ *    zero overhead — we are not a full TCP proxy.
+ * 5. The packet pump reads each datagram from the TUN, parses the IPv4/UDP/DNS
  *    layers ([DnsPacket]), and consults [BlocklistRegistry]:
- *      - If the QNAME matches a blocked rule, we synthesise an in-place
- *        NXDOMAIN response and write it back to the TUN.  The application
- *        that asked sees a regular DNS error; the request never leaves the
- *        device.
- *      - Otherwise, we forward the DNS query — over a *protected* UDP socket
- *        (i.e. one that bypasses the VPN, see [VpnService.protect]) — to
- *        Cloudflare's resolver (1.1.1.1), then write the upstream reply back
- *        into the TUN as a synthesised packet.
- * 5. All blocked attempts are recorded in [BlocklistRegistry] for the UI.
+ *      - DoH provider hostnames in DNS queries → in-place NXDOMAIN.
+ *      - Other blocked DNS names → in-place NXDOMAIN.
+ *      - Allowed DNS names → forwarded over a *protected* UDP socket (i.e.
+ *        one that bypasses the VPN, see [VpnService.protect]) to Cloudflare's
+ *        regular UDP/53 resolver.
+ *      - Non-DNS packets that hit the TUN must be heading to a DoH IP
+ *        (otherwise the kernel would not have routed them to us); they are
+ *        silently dropped, which causes the TLS/QUIC handshake to time out
+ *        and the application typically falls back to the system resolver
+ *        (which we filter).
+ * 6. All blocked attempts are recorded in [BlocklistRegistry] for the UI.
  *
  * Lifecycle / control flow
  * ------------------------
@@ -111,9 +120,15 @@ class PureLockVpnService : VpnService() {
             .setSession(SESSION_NAME)
             .setMtu(MTU)
             .addAddress(VIRTUAL_TUN_ADDRESS, 32)
-            .addRoute(VIRTUAL_DNS_ADDRESS, 32) // only DNS goes through our TUN
+            .addRoute(VIRTUAL_DNS_ADDRESS, 32) // DNS to our virtual gateway
             .addDnsServer(VIRTUAL_DNS_ADDRESS)
             .setBlocking(true)
+
+        // Pull every well-known DoH endpoint into the TUN so we can drop them.
+        BlocklistRegistry.staticDohCidrsForRouting().forEach { cidr ->
+            runCatching { builder.addRoute(cidr.networkAddressString(), cidr.prefixLength) }
+                .onFailure { Log.w(TAG, "Could not add DoH route $cidr", it) }
+        }
 
         // Make sure our own packets do not loop back through us.
         runCatching { builder.addDisallowedApplication(packageName) }
@@ -123,6 +138,7 @@ class PureLockVpnService : VpnService() {
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to establish VPN tunnel", t)
             running.set(false)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
@@ -130,6 +146,7 @@ class PureLockVpnService : VpnService() {
         if (tun == null) {
             Log.e(TAG, "Builder.establish() returned null — VPN consent likely missing")
             running.set(false)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
@@ -168,8 +185,9 @@ class PureLockVpnService : VpnService() {
 
                 val parsed = DnsPacket.tryParse(buffer, length)
                 if (parsed == null) {
-                    // Non-DNS packet sneaked in — drop silently. Our routing
-                    // is /32 so this should be rare.
+                    // Non-DNS packet — must be heading to a DoH endpoint we
+                    // explicitly routed through the TUN. Drop silently.
+                    handleNonDnsPacket(buffer, length)
                     continue
                 }
 
@@ -188,6 +206,23 @@ class PureLockVpnService : VpnService() {
             Log.i(TAG, "PureLock VPN packet pump stopping")
             stopTunnel()
         }
+    }
+
+    /**
+     * Inspects the destination IP of a non-DNS packet that arrived on the
+     * TUN.  Because we never installed a default route, anything we receive
+     * here was deliberately routed in by [staticDohCidrsForRouting] (or by a
+     * dynamic DoH IP added via JS).  We drop silently and log the event so
+     * the UI can show what was prevented.
+     */
+    private fun handleNonDnsPacket(buffer: ByteArray, length: Int) {
+        val dst = DnsPacket.extractIpv4Destination(buffer, length) ?: return
+        val rule = BlocklistRegistry.matchDohDestination(dst) ?: return
+        BlocklistRegistry.recordDohIpDrop(dst, rule)
+        Log.i(TAG, "DROPPED DoH packet → ${dst.joinToString(".") { (it.toInt() and 0xFF).toString() }} (rule=$rule)")
+        // No write back: silent drop. The TCP/QUIC handshake on the sender
+        // side will time out, prompting most apps to fall back to the system
+        // resolver — which is filtered by our DNS layer above.
     }
 
     /**
