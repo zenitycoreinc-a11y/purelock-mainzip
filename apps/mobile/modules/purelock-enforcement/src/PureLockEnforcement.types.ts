@@ -7,6 +7,7 @@ export type SystemProtectionStatus = {
   inputMethodPickerAvailable: boolean;
   accessibilityServiceEnabled: boolean;
   vpnServiceRunning: boolean;
+  totalBlockedCount?: number;
 };
 
 export type NativeEnforcementSettings = {
@@ -17,8 +18,16 @@ export type NativeEnforcementSettings = {
   safeBrowser: boolean;
 };
 
+export type BlockedAttempt = {
+  domain: string;
+  matchedRule: string;
+  timestampMs: number;
+  sourceUid: number;
+};
+
 export type PureLockEnforcementModuleEvents = {
   onStatusChanged: (params: SystemProtectionStatus) => void;
+  onDomainBlocked: (params: BlockedAttempt) => void;
 };
 
 export type PureLockEnforcementViewProps = {

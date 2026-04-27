@@ -6,7 +6,8 @@ import android.content.Intent
 import android.net.VpnService
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
-import com.purelock.PureLockAccessibilityService
+import com.purelock.BlocklistRegistry
+import com.purelock.PureLockVpnService
 import com.purelock.enforcement.EnforcementConfig
 import com.purelock.enforcement.NativeEnforcementSettings
 import expo.modules.kotlin.modules.Module
@@ -16,7 +17,14 @@ class PureLockEnforcementModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PureLockEnforcement")
 
-    Events("onStatusChanged")
+    Events("onStatusChanged", "onDomainBlocked")
+
+    OnCreate {
+      val context = appContext.reactContext?.applicationContext
+      if (context != null) {
+        BlocklistRegistry.initialize(context)
+      }
+    }
 
     AsyncFunction("getEnforcementStatus") {
       createStatusSnapshot()
@@ -69,28 +77,76 @@ class PureLockEnforcementModule : Module() {
 
     AsyncFunction("startVpnService") {
       val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
-      
-      // Check if we already have permission. If not, don't try to start.
-      // The UI should call VpnService.prepare(context) via openVpnSettings first.
+
+      // Consent must already have been granted via VpnService.prepare() from the
+      // host Activity (see the integration guide in the module README).
       if (VpnService.prepare(context) != null) {
-          return@AsyncFunction false
+        return@AsyncFunction false
       }
 
-      val intent = Intent(context, Class.forName("com.purelock.PureLockVpnService"))
-      context.startService(intent)
+      BlocklistRegistry.initialize(context)
+      val intent = Intent(context, PureLockVpnService::class.java)
+      intent.action = PureLockVpnService.ACTION_START
+      if (android.os.Build.VERSION.SDK_INT >= 26) {
+        context.startForegroundService(intent)
+      } else {
+        context.startService(intent)
+      }
+      sendEvent("onStatusChanged", createStatusSnapshot())
       true
     }
 
     AsyncFunction("stopVpnService") {
       val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
-      val intent = Intent(context, Class.forName("com.purelock.PureLockVpnService"))
-      intent.action = "STOP"
+      val intent = Intent(context, PureLockVpnService::class.java)
+      intent.action = PureLockVpnService.ACTION_STOP
       context.startService(intent)
+      sendEvent("onStatusChanged", createStatusSnapshot())
+      true
+    }
+
+    // ----------------------------------------------------- Blocklist management
+
+    AsyncFunction("addBlockedDomain") { domain: String ->
+      val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
+      BlocklistRegistry.addDomain(context, domain)
+    }
+
+    AsyncFunction("removeBlockedDomain") { domain: String ->
+      val context = appContext.reactContext?.applicationContext ?: return@AsyncFunction false
+      BlocklistRegistry.removeDomain(context, domain)
+    }
+
+    AsyncFunction("listBlockedDomains") {
+      BlocklistRegistry.listUserEntries()
+    }
+
+    AsyncFunction("listEffectiveBlocklist") {
+      BlocklistRegistry.listEffectiveEntries()
+    }
+
+    AsyncFunction("getBlockedAttempts") { limit: Int? ->
+      BlocklistRegistry.recentBlocks(limit ?: 50).map {
+        mapOf(
+          "domain" to it.domain,
+          "matchedRule" to it.matchedRule,
+          "timestampMs" to it.timestampMs,
+          "sourceUid" to it.sourceUid,
+        )
+      }
+    }
+
+    AsyncFunction("getTotalBlockedCount") {
+      BlocklistRegistry.totalBlockedCount()
+    }
+
+    AsyncFunction("clearBlockedAttempts") {
+      BlocklistRegistry.clearLog()
       true
     }
   }
 
-  private fun createStatusSnapshot(): Map<String, Boolean> {
+  private fun createStatusSnapshot(): Map<String, Any> {
     val context = appContext.reactContext?.applicationContext ?: return unsupportedStatus()
     val packageManager = context.packageManager
     val inputMethodManager =
@@ -111,6 +167,7 @@ class PureLockEnforcementModule : Module() {
       "inputMethodPickerAvailable" to (inputMethodManager != null),
       "accessibilityServiceEnabled" to isAccessibilityServiceEnabled(context),
       "vpnServiceRunning" to isVpnServiceRunning(context),
+      "totalBlockedCount" to BlocklistRegistry.totalBlockedCount(),
     )
   }
 
@@ -142,7 +199,7 @@ class PureLockEnforcementModule : Module() {
       .any { it.equals(expectedComponentName, ignoreCase = true) }
   }
 
-  private fun unsupportedStatus(): Map<String, Boolean> {
+  private fun unsupportedStatus(): Map<String, Any> {
     return mapOf(
       "platformSupported" to false,
       "nativeModuleReady" to false,
@@ -151,6 +208,8 @@ class PureLockEnforcementModule : Module() {
       "keyboardSettingsAvailable" to false,
       "inputMethodPickerAvailable" to false,
       "accessibilityServiceEnabled" to false,
+      "vpnServiceRunning" to false,
+      "totalBlockedCount" to 0L,
     )
   }
 

@@ -43,7 +43,7 @@ object EnforcementConfig {
     "com.fansly.app",
   )
 
-  private val blockedDomainFragments = setOf(
+  internal val blockedDomainFragments = setOf(
     "pornhub",
     "xvideos",
     "xnxx",

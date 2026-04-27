@@ -1,6 +1,7 @@
 import { NativeModule, registerWebModule } from "expo";
 
 import {
+  BlockedAttempt,
   NativeEnforcementSettings,
   PureLockEnforcementModuleEvents,
   SystemProtectionStatus,
@@ -17,6 +18,7 @@ class PureLockEnforcementModule extends NativeModule<PureLockEnforcementModuleEv
       inputMethodPickerAvailable: false,
       accessibilityServiceEnabled: false,
       vpnServiceRunning: false,
+      totalBlockedCount: 0,
     };
   }
 
@@ -37,6 +39,42 @@ class PureLockEnforcementModule extends NativeModule<PureLockEnforcementModuleEv
   }
 
   async openAccessibilitySettings(): Promise<boolean> {
+    return false;
+  }
+
+  async startVpnService(): Promise<boolean> {
+    return false;
+  }
+
+  async stopVpnService(): Promise<boolean> {
+    return false;
+  }
+
+  async addBlockedDomain(_domain: string): Promise<boolean> {
+    return false;
+  }
+
+  async removeBlockedDomain(_domain: string): Promise<boolean> {
+    return false;
+  }
+
+  async listBlockedDomains(): Promise<string[]> {
+    return [];
+  }
+
+  async listEffectiveBlocklist(): Promise<string[]> {
+    return [];
+  }
+
+  async getBlockedAttempts(_limit?: number): Promise<BlockedAttempt[]> {
+    return [];
+  }
+
+  async getTotalBlockedCount(): Promise<number> {
+    return 0;
+  }
+
+  async clearBlockedAttempts(): Promise<boolean> {
     return false;
   }
 }
