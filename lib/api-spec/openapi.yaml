@@ -1,0 +1,383 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: state
+    description: Install-scoped app state operations
+  - name: events
+    description: Block event ingestion
+  - name: accountability
+    description: Accountability invite operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /state:
+    get:
+      operationId: getAppState
+      tags: [state]
+      summary: Get install state
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /state/settings:
+    put:
+      operationId: updateSettings
+      tags: [state]
+      summary: Update install settings
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsPatch"
+      responses:
+        "200":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /state/focus:
+    put:
+      operationId: updateFocus
+      tags: [state]
+      summary: Update focus session
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FocusPatch"
+      responses:
+        "200":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /state/stats/reset:
+    post:
+      operationId: resetStats
+      tags: [state]
+      summary: Reset install statistics
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /events/block:
+    post:
+      operationId: recordBlockEvent
+      tags: [events]
+      summary: Record a blocked item event
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBlockEvent"
+      responses:
+        "201":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /accountability/invite:
+    post:
+      operationId: createAccountabilityInvite
+      tags: [accountability]
+      summary: Create an accountability invite code
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Invite code created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountabilityInvite"
+  /accountability/link:
+    post:
+      operationId: linkAccountabilityPartner
+      tags: [accountability]
+      summary: Link accountability partner details to the generated invite
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkAccountabilityPartnerInput"
+      responses:
+        "200":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+  /accountability/unlink:
+    post:
+      operationId: unlinkAccountabilityPartner
+      tags: [accountability]
+      summary: Remove accountability partner details
+      parameters:
+        - in: header
+          name: x-install-id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated install state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppState"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    AppearanceMode:
+      type: string
+      enum: [system, light, dark]
+    ProtectionSettings:
+      type: object
+      properties:
+        dnsBlocking: { type: boolean }
+        keywordFiltering: { type: boolean }
+        imageDetection: { type: boolean }
+        appBlocking: { type: boolean }
+        safeBrowser: { type: boolean }
+        appearanceMode:
+          $ref: "#/components/schemas/AppearanceMode"
+      required:
+        - dnsBlocking
+        - keywordFiltering
+        - imageDetection
+        - appBlocking
+        - safeBrowser
+        - appearanceMode
+    SettingsPatch:
+      type: object
+      properties:
+        dnsBlocking: { type: boolean }
+        keywordFiltering: { type: boolean }
+        imageDetection: { type: boolean }
+        appBlocking: { type: boolean }
+        safeBrowser: { type: boolean }
+        appearanceMode:
+          $ref: "#/components/schemas/AppearanceMode"
+    FocusSession:
+      type: object
+      properties:
+        active: { type: boolean }
+        startTime:
+          type: integer
+          nullable: true
+        duration: { type: integer }
+        blockedApps:
+          type: array
+          items: { type: string }
+      required:
+        - active
+        - startTime
+        - duration
+        - blockedApps
+    FocusPatch:
+      type: object
+      properties:
+        active: { type: boolean }
+        startTime:
+          type: integer
+          nullable: true
+        duration: { type: integer }
+        blockedApps:
+          type: array
+          items: { type: string }
+    AccountabilityState:
+      type: object
+      properties:
+        linked: { type: boolean }
+        name: { type: string }
+        contact: { type: string }
+        inviteCode: { type: string }
+        linkedAt:
+          type: integer
+          nullable: true
+      required:
+        - linked
+        - name
+        - contact
+        - inviteCode
+        - linkedAt
+    BlockEvent:
+      type: object
+      properties:
+        id: { type: string }
+        timestamp: { type: integer }
+        type:
+          type: string
+          enum: [website, search, image, app]
+        item: { type: string }
+        reason: { type: string }
+      required:
+        - id
+        - timestamp
+        - type
+        - item
+        - reason
+    CreateBlockEvent:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [website, search, image, app]
+        item: { type: string }
+        reason: { type: string }
+      required:
+        - type
+        - item
+        - reason
+    Statistics:
+      type: object
+      properties:
+        todayBlocked: { type: integer }
+        weekBlocked: { type: integer }
+        monthBlocked: { type: integer }
+        allTimeBlocked: { type: integer }
+        blockedWebsites: { type: integer }
+        blockedSearches: { type: integer }
+        filteredImages: { type: integer }
+        blockedApps: { type: integer }
+        interventions: { type: integer }
+        focusSessionsCompleted: { type: integer }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockEvent"
+        lastReset: { type: string }
+        currentStreak: { type: integer }
+        lastActiveDate: { type: string }
+      required:
+        - todayBlocked
+        - weekBlocked
+        - monthBlocked
+        - allTimeBlocked
+        - blockedWebsites
+        - blockedSearches
+        - filteredImages
+        - blockedApps
+        - interventions
+        - focusSessionsCompleted
+        - events
+        - lastReset
+        - currentStreak
+        - lastActiveDate
+    AppState:
+      type: object
+      properties:
+        installId: { type: string }
+        settings:
+          $ref: "#/components/schemas/ProtectionSettings"
+        focus:
+          $ref: "#/components/schemas/FocusSession"
+        accountability:
+          $ref: "#/components/schemas/AccountabilityState"
+        stats:
+          $ref: "#/components/schemas/Statistics"
+      required:
+        - installId
+        - settings
+        - focus
+        - accountability
+        - stats
+    AccountabilityInvite:
+      type: object
+      properties:
+        installId: { type: string }
+        code: { type: string }
+      required:
+        - installId
+        - code
+    LinkAccountabilityPartnerInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        contact:
+          type: string
+          minLength: 1
+      required:
+        - name
+        - contact

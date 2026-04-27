@@ -1,0 +1,16 @@
+node_modules/
+**/node_modules/
+
+.local/
+.expo/
+**/.expo/
+*.log
+*.tmp
+*.cache
+
+dist/
+build/
+coverage/
+
+.DS_Store
+Thumbs.db

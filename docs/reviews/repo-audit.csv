@@ -1,0 +1,11 @@
+area,current_state,risk,phase,recommendation,owner
+repo layout,"Applications were stored under artifacts/, which reads like generated output instead of source code.",High,1,"Rename artifacts to apps and add a real workspace root.",Codex
+workspace contract,"The repo had no root package.json, no pnpm-workspace.yaml, and no shared TypeScript base config.",High,1,"Add root workspace manifests and tsconfig.base.json.",Codex
+mobile structure,"The Expo app mixed routes, screens, state, services, theme files, and shared UI in flat top-level folders.",High,1,"Move implementation code into apps/mobile/src with feature, state, service, theme, and shared component boundaries.",Codex
+developer onboarding,"There was no root README explaining the repo layout, current maturity, or run commands.",Medium,1,"Add root and package-level READMEs.",Codex
+ui system,"Theme tokens, hooks, and reusable components existed but were not organized as a coherent design system.",Medium,1,"Group shared visual primitives and theme files under src/theme and src/components.",Codex
+api maturity,"The API only exposes a health endpoint and does not yet back the mobile product flows.",High,2,"Keep backend scope out of phase 1 and expand routes only in phase 2.",Deferred
+domain model,"The database package exists but the schema is still a stub.",High,2,"Define actual product tables and domain boundaries in phase 2.",Deferred
+mobile persistence,"Core mobile flows currently rely on AsyncStorage rather than a durable sync model.",High,2,"Add service boundaries now, then replace local-only behavior in phase 2.",Deferred
+testing,"No meaningful test suite was found for the app or workspace packages.",High,3,"Add package-level tests and basic integration checks in phase 3.",Deferred
+polish,"The app has a strong visual prototype but still needs consistency work after the structural cleanup.",Medium,4,"Run UI polish, copy cleanup, spacing normalization, and accessibility review in phase 4.",Deferred

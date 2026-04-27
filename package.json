@@ -1,0 +1,13 @@
+{
+  "name": "purelock-workspace",
+  "private": true,
+  "scripts": {
+    "dev:mobile": "pnpm --filter @workspace/mobile start",
+    "dev:mobile:replit": "pnpm --filter @workspace/mobile dev",
+    "dev:api": "pnpm --filter @workspace/api-server dev",
+    "dev:mockup": "pnpm --filter @workspace/mockup-sandbox dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck:libs": "pnpm --filter ./lib/** -r --if-present typecheck",
+    "codegen": "pnpm --filter @workspace/api-spec codegen"
+  }
+}
